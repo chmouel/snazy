@@ -11,57 +11,99 @@ pub fn read_from_stdin(config: &Arc<Config>) {
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut stdout = io::BufWriter::new(stdout.lock());
-    process_reader(config, stdin.lock(), &mut stdout);
-}
-
-pub fn read_from_files(config: &Arc<Config>) {
-    for filename in config.files.as_ref().unwrap() {
-        let stdout = io::stdout();
-        let mut stdout = io::BufWriter::new(stdout.lock());
-        read_a_file(config, filename, &mut stdout);
+    if let Err(error) = process_reader(config, stdin.lock(), &mut stdout) {
+        exit_on_write_error(&error);
+    }
+    if let Err(error) = stdout.flush() {
+        exit_on_write_error(&error);
     }
 }
 
-pub fn read_a_file(config: &Config, filename: &str, writeto: &mut dyn Write) {
+pub fn read_from_files(config: &Arc<Config>) {
+    let mut had_failure = false;
+    for filename in config.files.as_ref().unwrap() {
+        let stdout = io::stdout();
+        let mut stdout = io::BufWriter::new(stdout.lock());
+        if !read_a_file(config, filename, &mut stdout) {
+            had_failure = true;
+        }
+        if let Err(error) = stdout.flush() {
+            exit_on_write_error(&error);
+        }
+    }
+    if had_failure {
+        std::process::exit(1);
+    }
+}
+
+pub fn read_a_file(config: &Config, filename: &str, writeto: &mut dyn Write) -> bool {
     let file = match File::open(filename) {
         Ok(file) => file,
         Err(error) => {
             eprintln!("file {filename}, {error}");
-            return;
+            return false;
         }
     };
 
-    process_reader(config, BufReader::new(file), writeto);
+    if let Err(error) = process_reader(config, BufReader::new(file), writeto) {
+        exit_on_write_error(&error);
+    }
+    true
 }
 
-pub fn process_reader(config: &Config, reader: impl BufRead, writeto: &mut dyn Write) {
+fn exit_on_write_error(error: &io::Error) -> ! {
+    if error.kind() == io::ErrorKind::BrokenPipe {
+        std::process::exit(0);
+    }
+    eprintln!("snazy: failed to write output: {error}");
+    std::process::exit(1);
+}
+
+pub fn process_reader(
+    config: &Config,
+    mut reader: impl BufRead,
+    writeto: &mut dyn Write,
+) -> io::Result<()> {
     let mut state = ParseState::default();
     let flush_live_output = config.files.is_none();
     let mut collapser = DuplicateCollapser::new(config);
+    let mut buf = Vec::new();
 
-    for line in reader.lines() {
-        let Ok(line) = line else {
-            continue;
-        };
+    loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(error) => {
+                eprintln!("snazy: failed to read input: {error}");
+                return Err(error);
+            }
+        }
 
-        let Some(event) = crate::app::process_raw_line(config, &line, &mut state) else {
+        let raw = String::from_utf8_lossy(&buf);
+        let stripped = raw.strip_suffix('\n').unwrap_or(raw.as_ref());
+        let line = stripped.strip_suffix('\r').unwrap_or(stripped);
+
+        let Some(event) = crate::app::process_raw_line(config, line, &mut state) else {
             continue;
         };
 
         for rendered in collapser.push(event, Instant::now()) {
-            writeln!(writeto, "{rendered}").unwrap();
+            writeln!(writeto, "{rendered}")?;
             if flush_live_output {
-                writeto.flush().unwrap();
+                writeto.flush()?;
             }
         }
     }
 
     for rendered in collapser.finish() {
-        writeln!(writeto, "{rendered}").unwrap();
+        writeln!(writeto, "{rendered}")?;
         if flush_live_output {
-            writeto.flush().unwrap();
+            writeto.flush()?;
         }
     }
+
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -277,7 +319,8 @@ github.com/example/app.Function1(0x123456)
             flush_count: 0,
         };
 
-        super::process_reader(&config, input, &mut output);
+        super::process_reader(&config, input, &mut output)
+            .expect("process_reader should succeed");
 
         let rendered = std::str::from_utf8(&output.output).unwrap();
         assert!(rendered.contains("hello world"));
