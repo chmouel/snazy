@@ -319,8 +319,7 @@ github.com/example/app.Function1(0x123456)
             flush_count: 0,
         };
 
-        super::process_reader(&config, input, &mut output)
-            .expect("process_reader should succeed");
+        super::process_reader(&config, input, &mut output).expect("process_reader should succeed");
 
         let rendered = std::str::from_utf8(&output.output).unwrap();
         assert!(rendered.contains("hello world"));
