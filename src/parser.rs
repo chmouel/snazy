@@ -162,7 +162,9 @@ fn parse_custom_json(
                 config.timezone.as_deref(),
             )
         } else {
-            extracted.to_string().replace('"', "")
+            extracted
+                .as_str()
+                .map_or_else(|| extracted.to_string(), str::to_owned)
         };
 
         if key == "ts" || key == "timestamp" || key == "date" {
@@ -695,6 +697,24 @@ mod tests {
         assert_eq!(log.message, "hello");
         assert_eq!(log.level, "info");
         assert_eq!(log.timestamp.as_deref(), Some("04:34:00"));
+    }
+
+    #[test]
+    fn preserves_escaped_custom_json_strings() {
+        let config = Config {
+            json_keys: HashMap::from([
+                ("msg".to_string(), "/entry/message".to_string()),
+                ("level".to_string(), "level".to_string()),
+            ]),
+            ..Config::default()
+        };
+        let prepared = prepare_line(
+            &config,
+            r#"{"entry":{"message":"He said \"hello\" at C:\\temp"},"level":"info"}"#,
+        );
+        let log = parse_structured_log(&config, &prepared).unwrap();
+        assert_eq!(log.message, r#"He said "hello" at C:\temp"#);
+        assert_eq!(log.level, "info");
     }
 
     #[test]

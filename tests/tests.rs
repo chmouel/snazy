@@ -253,7 +253,7 @@ snazytest!(
 
 snazytest!(
     custom_level_info,
-    ["--color", "never", "--level-symbols", "emoji"],
+    ["--color", "never", "--level-symbols"],
     r#"{"level":"info", "ts": "2022-04-25T14:20:32.505637358Z", "msg":"message"}"#,
     "💡 14:20:32 message\n",
     false
@@ -261,7 +261,7 @@ snazytest!(
 
 snazytest!(
     custom_level_debug,
-    ["--color", "never", "--level-symbols", "emoji"],
+    ["--color", "never", "--level-symbols"],
     r#"{"level":"debug", "ts": 1650602040.0, "msg":"anotherone"}"#,
     "🐛 04:34:00 anotherone\n",
     false
